@@ -428,7 +428,25 @@ static void dump(pid_t pid, uint64_t va, uint64_t len, const char *path) {
   free(b);
 }
 
+static uint32_t g_rc_lp_off[8];   /* (local) offset do push constant do RCAS no stream de cada slot (MihawkGen) */
 #include "lsfg_build.h"
+static void lp_sharp_apply(pid_t pid) {
+  float f = g_set.sharp == 0 ? 0.0f : exp2f(-SHARP_VAL[g_set.sharp]);   /* (mod5.2) Off = indice 0 (8/9 tem SHARP_VAL negativo) */
+  float rd = tune_num("srad", 1.0f); if (!(rd >= 1.0f)) rd = 1.0f; if (rd > 5.0f) rd = 5.0f;   /* (mod5.3) raio da cruz do RCAS (1..5, aceita 1.5) */
+  if (IS_MG(g_lp)) for (int i = 0; i < 8; i++) if (g_rc_lp_off[i]) {
+    uint64_t a = g_va + g_lp->off_stream + (uint64_t)i * MH_STREAM_SLOT + (uint64_t)g_rc_lp_off[i] * 4;
+    kernel_proc_copyin(pid, &f, a, 4);
+  }
+  /* (mod5) Lossless: push do RCAS no lugar do blur do pacote (listas reais e do meio); push[1] = raio (mod5.2) */
+  for (int i = 0; i < 16; i++) if (g_sh_off[i]) {
+    uint64_t a = g_va + g_lp->off_stream + (uint64_t)(i & 7) * MH_STREAM_SLOT + (uint64_t)g_sh_off[i] * 4;
+    kernel_proc_copyin(pid, &f, a, 4); kernel_proc_copyin(pid, &rd, a + 4, 4);
+  }
+  for (int k = 0; k < 2; k++) if (g_sh_mid[k]) {
+    uint64_t a = g_va + MH_OFF_DBL + (uint64_t)k * MH_DBL_SLOT + (uint64_t)g_sh_mid[k] * 4;
+    kernel_proc_copyin(pid, &f, a, 4); kernel_proc_copyin(pid, &rd, a + 4, 4);
+  }
+}
 /* List hook: replaces game GOT entries with sub.c (code in executable padding, data at the end of the staging area). */
 static uint64_t g_sub_orig, g_sub_stg, g_sub_vec, g_sub_code; static int g_sub_rc = 1;
 static uint64_t g_sub_lo, g_sub_hi;   /* (80) readable range of the game's lists: same process, kept across pipe switches */
@@ -1208,7 +1226,8 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   for (int k = 0; k < 2; k++) for (int h = 0; h < LP_NVAR; h++) for (uint32_t p = 0; p < g_lp->npasses; p++)
     lp_build_table((uint32_t *)(tables + ((uint64_t)(k * LP_NVAR + h) * g_lp->npasses + p) * (uint64_t)g_lp->table_sz), &g_lp->passes[p], k);
   memset(s->slot_words, 0, sizeof s->slot_words); memset(s->slot_ov, 0, sizeof s->slot_ov); memset(s->slot_rc, 0, sizeof s->slot_rc);
-  memset(s->slot_cap, 0, sizeof s->slot_cap);
+  memset(s->slot_cap, 0, sizeof s->slot_cap); memset(g_rc_lp_off, 0, sizeof g_rc_lp_off);
+  memset(g_sh_off, 0, sizeof g_sh_off); memset(g_sh_mid, 0, sizeof g_sh_mid);   /* (mod5) */
   for (int k = 0; k < 2; k++) {
     uint32_t ovn;
     for (int h = 0; h < LP_NVAR; h++) {
@@ -1277,6 +1296,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   else { g_lite_on = 0; g_leve2 = 0; }
   g_lp_uploads++;
   if (ok) pipe_publish(pid, s);
+  if (ok) lp_sharp_apply(pid);   /* (mod5) garante o push do RCAS/RCAS do MG com a escala atual depois do upload */
   return ok;
 }
 static int pipe_upload(pid_t pid, FILE *f, struct mh_state *s) {
@@ -1980,6 +2000,7 @@ static int ext_scan(pid_t pid, FILE *f) {
 /* XRS Sync: the 2 mid lists in the double area; only enabled in the game with tune sync != 0. */
 static void lp_mid_setup(pid_t pid, FILE *f, struct mh_state *s) {
   s->dbl_words[0] = s->dbl_words[1] = 0; g_mid_words[0] = g_mid_words[1] = 0;
+  g_sh_mid[0] = g_sh_mid[1] = 0;   /* (mod5) as listas do meio serao refeitas abaixo */
   if (MH_OFF_DBL < g_lp->off_ui + 4096 + FONT_LEN + 0x2000 || MH_OFF_DBL + 2 * MH_DBL_SLOT > g_lp->off_images) { fprintf(f, "xrs sync: sem espaco\n"); return; }
   uint8_t *st = calloc(1, 2 * MH_DBL_SLOT); if (!st) return;
   uint32_t wd[2]; for (int k = 0; k < 2; k++) wd[k] = lp_build_mid((uint32_t *)(st + k * MH_DBL_SLOT), k);
@@ -3511,6 +3532,7 @@ int main(void) {
   fprintf(f, "blur2 (TEST92): montagem %s\n", g_fn_ok ? g_b2_why : "sem o bloco 3");
 #ifdef NO_LSFG
   { char why[96]; g_has_lsfg = lp_pack_load("/data/lpz/lossless.pack", why, sizeof why, 0); if (g_has_lsfg) lg_menu_add(); else g_lgm_why[0] = 0;
+    if (g_has_lsfg) { sh_graft(); fprintf(f, "nitidez no Lossless (blur do pacote -> RCAS): %s\n", g_sh_why); }
     snprintf(g_pack_msg, sizeof g_pack_msg, "%s%s%s", why, g_has_lsfg ? "; menu grande: " : "", g_has_lsfg ? g_lgm_why : ""); }   /* (RC13) */   /* the player's own Lossless pack */
   { FILE *cg = fopen(CB_GUARD, "r");   /* (80) the guard counts only for the same ELF: a new install clears it */
     if (cg) { char id[128] = {0}; if (!fgets(id, sizeof id, cg)) id[0] = 0; fclose(cg); remove(CB_GUARD); id[strcspn(id, "\r\n")] = 0;
@@ -3578,7 +3600,8 @@ int main(void) {
       if (g_has_lsfg) {   /* Lossless + Guard: the pack section for this output */
         char why[96]; g_has_lsfg = lp_pack_load("/data/lpz/lossless.pack", why, sizeof why, (uint32_t)r); snprintf(g_pack_msg, sizeof g_pack_msg, "%s", why);
         fprintf(f, "pacote do Lossless para %dp: %s\n", r, g_pack_msg);
-        if (g_has_lsfg) { lg_menu_add(); fprintf(f, "menu grande no Lossless + Guard (%dp): %s\n", r, g_lgm_why); } }   /* (RC14) the reloaded pack had only the old menu */
+        if (g_has_lsfg) { lg_menu_add(); fprintf(f, "menu grande no Lossless + Guard (%dp): %s\n", r, g_lgm_why);
+          sh_graft(); fprintf(f, "nitidez no Lossless (%dp, blur do pacote -> RCAS): %s\n", r, g_sh_why); } }   /* (RC14) the reloaded pack had only the old menu */
       fprintf(f, "menu grande no MihawkGen + Guard (%dp): %s\n", r, g_mgm_why);
       if (g_ex_src != &EX) {   /* (RC2) XRS of this size: EXI/EXB again from its pipe; icons, bench capture, Lite and combo stay at 4K */
         ic_build(); bc_build(); lt_build(); fn_build();
@@ -3727,7 +3750,12 @@ int main(void) {
   g_disp_fmt = s.fmt == 24 ? 50u : 56u;
   g_hdr = s.fmt == 24; g_hdr_now = g_hdr; g_hdr_novec = g_hdr;
   { int reg = -1; FILE *tr = fopen("/data/lpz/tela_reg", "r"); if (tr) { if (fscanf(tr, "%d", &reg) != 1) reg = -1; fclose(tr); }
-    FILE *th = fopen("/data/lpz/tela_hdr", "w"); if (th) { fprintf(th, "%d %d\n", g_hdr, reg); fclose(th); } } /* HDR seen + console setting, saved for boot3 to read at the next start */
+    /* mod5.4: only a session that got its buffers (stage 3) saw the real screen format. A failed or crashed start
+       (stage 0 / <0, fmt 0) used to write "0 <reg>" (SDR) and the next boot, with the PS5 HDR option automatic,
+       picked the SDR path (1440p native table) and crashed 4 s in. Leave the file from the last real session. */
+    if (s.stage == 3) {
+      FILE *th = fopen("/data/lpz/tela_hdr", "w"); if (th) { fprintf(th, "%d %d\n", g_hdr, reg); fclose(th); }
+    } else fprintf(f, "tela_hdr: stage=%d, arquivo mantido (ultima sessao real)\n", s.stage); } /* HDR seen + console setting, saved for boot3 to read at the next start */
   if (g_hdr && access("/data/lpz/hdr_avisado", F_OK)) {   /* once per console */
     FILE *ha = fopen("/data/lpz/hdr_avisado", "w"); if (ha) fclose(ha);
     }
@@ -3880,6 +3908,7 @@ int main(void) {
           last_fast = s.fast_n; } }
       { static int32_t last_fix; if (s.rate_fix != last_fix) { fprintf(f, "t=%d o jogo voltou para 30 Hz: 60 Hz de novo (%d vezes)\n", t, s.rate_fix); last_fix = s.rate_fix; } }
       if (t % 5 == 2) enforce_needs(pid, f, s.calls);   /* did another patch change resolution / motion blur? restore */
+      { static int ls_sh = -1; static uint32_t ls_pk; static float ls_rd = -1; float rd = tune_num("srad", 1.0f); if (g_set.sharp != ls_sh || s.pipe_kind != ls_pk || rd != ls_rd) { ls_sh = g_set.sharp; ls_pk = s.pipe_kind; ls_rd = rd; lp_sharp_apply(pid); } }   /* (mod5.2) + raio */
       if (g_rb_hold && t % 5 == 4 && s.stage == 5) {   /* rebuild failed or no valid textures: try again */
         if (g_native && (!g_ext_addr[0] || !g_ext_addr[1])) ext_scan(pid, f);
         int r = lsfg_rebuild(pid, f, &s); fprintf(f, "t=%d refazer de novo: ok=%d\n", t, r); }

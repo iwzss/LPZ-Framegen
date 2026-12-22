@@ -33,7 +33,7 @@ static const struct fix_site SOFTSH_FIX[] = { /* cheaper soft-shadow filter */
 };
 /* (RC21b) Draw distance: ApplySettings copies LodScale (settings +0xce8) to the global the game reads; the 16 bytes become
    mov eax,<float>; vmovd xmm0,eax; mov [rip->same global],eax; nop (eax is dead: a call follows). Key lod_scale = percent
-   (100/0 = the game's own; 70..99 allowed, below 70 = 70). Applies when the game applies its settings = at game start. */
+   (100/0 = the game's own; 20..99 allowed, below 20 = 20). Applies when the game applies its settings = at game start. */
 static struct fix_site g_lod_fix = {0x3f73f47u, 16,
   {0xc5,0xfa,0x10,0x83,0xe8,0x0c,0x00,0x00,0xc5,0xfa,0x11,0x05,0xb1,0x29,0x82,0x09},
   {0xb8,0,0,0,0, 0xc5,0xf9,0x6e,0xc0, 0x89,0x05,0xb2,0x29,0x82,0x09, 0x90}};
@@ -54,7 +54,7 @@ static void gfx_extra_apply(pid_t pid) {
   if (read_cfg("gfx_softshadow", 0)) apply_fix_group(pid, SOFTSH_FIX, 1, "gfx_softshadow (filtro de sombra suave)");
   if (read_cfg("gfx_rtsh", nv)) apply_fix_group(pid, RTSH_FIX, 2, "gfx_rtsh (sombras RT dinamicas e de luz LOD desligadas)");
   { int ls = read_cfg("lod_scale", nv ? 70 : 100);
-    if (ls > 0 && ls < 100) { if (ls < 70) ls = 70; float fv = (float)ls / 100.0f; memcpy(g_lod_fix.patch + 1, &fv, 4);
+    if (ls > 0 && ls < 100) { if (ls < 20) ls = 20; float fv = (float)ls / 100.0f; memcpy(g_lod_fix.patch + 1, &fv, 4);
       char nm[64]; snprintf(nm, sizeof nm, "lod_scale (distancia de desenho %d%%)", ls); apply_fix_group(pid, &g_lod_fix, 1, nm); } }
 }
 #endif

@@ -40,9 +40,9 @@ static const struct combo COMBOS[] = {
 };
 #define NCOMBOS ((int)(sizeof COMBOS / sizeof COMBOS[0]))
 
-static const char *SHARP_NAME[] = {"Off", "1 (soft)", "2", "3", "4 (default)", "5", "6 (strong)"};
-static const float SHARP_VAL[] = {-1.0f, 2.0f, 1.5f, 1.1f, 0.7f, 0.45f, 0.2f};   /* RCAS: scale = 2^-value */
-#define NSHARP 7
+static const char *SHARP_NAME[] = {"Off", "1 (soft)", "2", "3", "4 (default)", "5", "6 (strong)", "7 (1.0x)"};
+static const float SHARP_VAL[] = {-1.0f, 2.0f, 1.5f, 1.1f, 0.7f, 0.45f, 0.2f, 0.0f};   /* RCAS: scale = 2^-value */   /* (mod5.3) 8/9 fora: 7 = 1.0x e o teto */
+#define NSHARP 8
 static const int RES_VAL[] = {50, 55, 60, 65, 67};
 #define NRES 5
 
@@ -151,7 +151,7 @@ static void settings_load(void) {
       if (cfg_int(l, "weather_fix", &v)) g_weather = v != 0;   /* 0 = built-in weather fix off (danidomi) */
       if (cfg_int(l, "gfx_leve", &v)) g_set.gfx = v == 0;   /* gfx: 1 = game defaults, 0 = lighter shadows/volumetrics */
       if (cfg_int(l, "vg_etapa", &v)) g_vg_stage = v;
-      if (cfg_int(l, "nitidez", &v) && v >= 0 && v < NSHARP) g_set.sharp = v;
+      if (cfg_int(l, "nitidez", &v)) g_set.sharp = v < 0 ? 0 : v >= NSHARP ? NSHARP - 1 : v;   /* (mod5.3) config com 8/9 cai em 7 */
       if (cfg_int(l, "fila_max", &v)) g_set.fila = v >= 3 ? 3 : v > 0 ? 2 : 0;
       if (cfg_int(l, "fps_na_tela", &v)) g_set.fps = v != 0;
       if (cfg_int(l, "atalho_menu", &v) && v >= 0 && v < NCOMBOS) g_set.c_menu = v;
@@ -347,7 +347,7 @@ static void ui_build(void) {
       h2 = RES_VAL[g_set.res] >= 67 ? "Heavy: may cause stutter or issues." : "55% is the recommended value."; break;
     case AV_FIX: h1 = "Full: all image fixes (heavier).  Light: character"; h2 = "+ subtitle only.  Changing it switches to Custom."; break;
     case AV_BLUR: h1 = "Blurs things that move fast."; h2 = "XRS only. Your character stays sharp."; break;
-    case AV_SHARP: h1 = "Sharpens the image.  4 is the default."; break;
+    case AV_SHARP: h1 = "Sharpens the image. 7 is 1.0x (max)."; break;
     case AV_FILA: h1 = "Lower lag: faster controls (default)."; h2 = "Smoother: steadier pacing, a bit more lag."; break;
     case AV_FPS: h1 = "Shows the frame rate in the corner."; break;
     case AV_BIG: h1 = "Opens the full LPZ menu with every setting."; h2 = "Pauses the game when it can."; break;
@@ -501,7 +501,7 @@ static void apply_live(pid_t pid) {
   kernel_proc_copyin(pid, &c2, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, mask_c2), 4);
   int32_t fila = g_set.fila;
   kernel_proc_copyin(pid, &fila, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, fila_max), 4);
-  float sc = SHARP_VAL[g_set.sharp] < 0 ? 0.0f : exp2f(-SHARP_VAL[g_set.sharp]);
+  float sc = g_set.sharp == 0 ? 0.0f : exp2f(-SHARP_VAL[g_set.sharp]);   /* (mod5.2) Off = indice 0 */
   kernel_proc_copyin(pid, &sc, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, rc_scale), 4);
   uint32_t fxw = FXWORD();   /* Guard switches apply from the start, even without opening the menu */
   kernel_proc_copyin(pid, &fxw, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, ui) + 48, 4);

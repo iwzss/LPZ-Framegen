@@ -75,6 +75,16 @@ static int lp_pack_load(const char *path, char *why, size_t whysz, uint32_t res)
 #include "../lsfg/lsfg_pipe_lh50.h"
 #include "../lsfg/lsfg_pipe_lg50.h"
 #endif
+/* (mod5) nitidez no Lossless: o passe do blur do pacote (TTBBIT, -3/-2) usa o kernel RCAS in-place de lsfg/sharp_k.h
+ * e o push[0]/push[1] ficam com SHARP_MARK (escala) e SHARP_RAD_MARK (mod5.2: raio em px); as listas gravam os
+ * valores atuais no lugar e anotam onde o push saiu (g_sh_off: [0..7] gerado, [8..15] real; g_sh_mid: listas do
+ * meio k=0/1) para o lp_sharp_apply ao vivo. */
+#define SHARP_MARK 0xEEEE0003u
+#define SHARP_RAD_MARK 0xEEEE0004u   /* (mod5.2) push[1]: raio em px da cruz do RCAS (tune srad, 1..3) */
+static uint32_t g_sh_off[16], g_sh_mid[2];
+static float tune_num(const char *key, float def);
+static uint32_t sharp_scale_bits(void) { float f = g_set.sharp == 0 ? 0.0f : exp2f(-SHARP_VAL[g_set.sharp]); uint32_t u = 0; memcpy(&u, &f, 4); return u; }
+static uint32_t sharp_rad_bits(void) { float r = tune_num("srad", 1.0f); if (!(r >= 1.0f)) r = 1.0f; if (r > 5.0f) r = 5.0f; uint32_t u = 0; memcpy(&u, &r, 4); return u; }
 #ifdef LPZ_XRS_ONLY   /* XRS-only build: MihawkGen is not included; kind 9 stays empty and is never selected */
 static const struct lp_pipe MG;
 #else
@@ -348,14 +358,16 @@ static uint32_t lp_build_stream(uint32_t *w, int k, int h, int solo, uint32_t *o
       if (j == g_prof_n) g_prof_pass[g_prof_n++] = (int)i;
       at = gpu_ts(at, mk + 0x300 + 8 * j);
     }
-    if (p->cap == 2 && g_lp->xpush) { at = lp_emit(at, p, table, mk, val++, g_lp->xpush + 8 * i, npush); continue; }   /* MihawkGen: fixed push constants */
+    if (p->cap == 2 && g_lp->xpush) { at = lp_emit(at, p, table, mk, val++, g_lp->xpush + 8 * i, npush); if (IS_MG(g_lp) && p->k == 16) g_rc_lp_off[solo ? 6 + k : k * LP_NVAR + h] = (uint32_t)(g_push_at - w); continue; }   /* MihawkGen: fixed push constants */
     if (p->cap && !cap[0]) cap[0] = (uint32_t)(at - w);              /* start of the capture section */
     struct lp_pass rq; p = ml_real(p, &rq); int rlb = (g_ml & ML_RBAR) && !solo && g_lp == &EXB && !p->cap;   /* (RC25) meio_leve: same table, same push constants; light barrier between the passes, a full one closes the list */
     uint32_t pext[6] = {2560, 1440, 0, 0, 0, 0};
     if (npush > 0 && npush <= 6) for (int j = 0; j < npush; j++) {    /* size of the game texture, patched in here */
-      uint32_t v = p->push[j]; pext[j] = v == 0xEEEE0001u ? g_ext_w[0] : v == 0xEEEE0002u ? g_ext_h[0] : v;
+      uint32_t v = p->push[j]; pext[j] = v == 0xEEEE0001u ? g_ext_w[0] : v == 0xEEEE0002u ? g_ext_h[0] : v == SHARP_MARK ? sharp_scale_bits() : v == SHARP_RAD_MARK ? sharp_rad_bits() : v;
     }
-    if (npush == 2 && (p->push[0] & 0xffff0000u) == 0xEEEE0000u) { if (rlb) g_light_bar = 1; at = lp_emit(at, p, table, mk, val++, pext, npush); g_light_bar = 0; continue; }
+    if (npush == 2 && (p->push[0] & 0xffff0000u) == 0xEEEE0000u) { if (rlb) g_light_bar = 1; at = lp_emit(at, p, table, mk, val++, pext, npush); g_light_bar = 0;
+      if (p->push[0] == SHARP_MARK) g_sh_off[(p->ref[4] == -2 ? 8 : 0) + (solo ? 6 + k : k * LP_NVAR + h)] = (uint32_t)(g_push_at - w);   /* (mod5) */
+      continue; }
     pext[0] = p->push[0] ? p->push[0] : 2560; pext[1] = p->push[1] ? p->push[1] : 1440;   /* the pass's fixed push constants */
     if (npush == 2 && p->ref[0] <= -20 && p->ref[0] >= -21 && !(p->push[0] & 0x80000000u)) {   /* bit 31: fixed push constants */ int e = -20 - p->ref[0]; if (g_ext_w[e]) { pext[0] = g_ext_w[e]; pext[1] = g_ext_h[e]; } }
     g_light_bar = g_lp == &EXL && i >= g_cb_lb0 && i + 1 < g_cb_lb1 && LPZ_LIGHT_BAR;   /* combo: our real passes, the last keeps the full barrier */
@@ -578,7 +590,7 @@ static uint32_t lp_build_mid(uint32_t *w, int k) {
     struct lp_pass fq; const struct lp_pass *pe = fn_sub(p, &fq);   /* (TEST90 WP1) leve2: same pass with the kernel "2" (same table) */
     uint64_t table = g_va + g_lp->off_tables + ((uint64_t)(k * LP_NVAR + 0) * g_lp->npasses + i) * (uint64_t)g_lp->table_sz;
     uint32_t pp[2];   /* interpolation passes use the size of the game texture */
-    for (int j = 0; j < 2; j++) { uint32_t x = p->push[j]; pp[j] = x == 0xEEEE0001u ? g_ext_w[0] : x == 0xEEEE0002u ? g_ext_h[0] : x ? x : (j ? g_out_h : g_out_w); }
+    for (int j = 0; j < 2; j++) { uint32_t x = p->push[j]; pp[j] = x == 0xEEEE0001u ? g_ext_w[0] : x == 0xEEEE0002u ? g_ext_h[0] : x == SHARP_MARK ? sharp_scale_bits() : x == SHARP_RAD_MARK ? sharp_rad_bits() : x ? x : (j ? g_out_h : g_out_w); }
     if (g_sy_hist && g_lp == &EXL && g_lsl_pt == 1 && g_sy_stk && g_sy_stk[i]) { if (pe != &fq) { fq = *pe; pe = &fq; } fq.k = g_sy_stk[i]; }   /* (RC25) */
     if (g_sy_hist && g_lp == &EXL && g_lsl_pt == 2 && n > 0) {
       if (n == 1) { g_sy_nskip = g_sy_nhist = 0; at[0] = 0xc0004200u; at[1] = 0; at += 2; }   /* PFP_SYNC_ME: the parser waits for the gate's barrier before it reads the word */
@@ -598,7 +610,8 @@ static uint32_t lp_build_mid(uint32_t *w, int k) {
       int np = (int)g_lp->kernels[p->k].npush;   /* boxcopy in the mid list: the pass's 6 fixed push constants */
       const uint32_t *xpm = g_lp == &EXL && g_cb_xpo && g_cb_xpo[i] ? g_cb_xp + 8 * i : 0;   /* (RC12) MihawkGen pass in the combo: its fixed push constants */
       at = lp_emit(at, pe, table, mk, val++, xpm ? xpm : ovp ? z3 : np == 6 ? p->push : pp, np); n++; g_light_bar = 0; g_dep_bar = 0; g_fn_ext32 = 0;
-      if (ovp) g_mid_ov[k] = (uint32_t)(g_push_at - w); }
+      if (ovp) g_mid_ov[k] = (uint32_t)(g_push_at - w);
+      if (pe->push[0] == SHARP_MARK) g_sh_mid[k] = (uint32_t)(g_push_at - w); }   /* (mod5) */
     if (mc >= 0) { at[0] = 0xc0065800u; at[1] = 0; at[2] = 0xffffffffu; at[3] = 0xffffffu; at[4] = 0; at[5] = 0; at[6] = 0xa; at[7] = (1u << 7) | (1u << 8) | (1u << 9); at += 8; }   /* (RC25) scalar cache: lwa2/lap2 read the camera with scalar loads */
     if (n == 1) at = gpu_ts(at, g_va + g_lp->off_ui + 420 * 4);   /* (RC19) clock right after the gate (it ends with the full barrier): the passes after it = word 412 - word 420 */
 #ifdef LPZ_MIDPROF
@@ -646,3 +659,4 @@ static int lp_dbl_setup(pid_t pid, FILE *f, struct mh_state *s) {
 #include "meio.h"    /* (RC25) tune meio_leve */
 #include "combo.h"   /* XRS combo: builds EXL (needs EX, LG50, lp_* above) */
 #include "lgmenu.h"  /* (RC13) the big menu in the Lossless + Guard engine */
+#include "sharp_pack.h"   /* (mod5) blur do pacote Lossless -> RCAS in-place */

@@ -14,7 +14,7 @@
 enum { B_SEC, B_CRUMB, B_ENG, B_LAT, B_ADV, B_RES, B_DYN, B_SHARP, B_OUT, B_FOV, B_MBLUR,   /* (RC9) dead rows removed: B_MODE B_UPS B_SOLID B_CAMP B_STAT B_LANG B_FGON */
        B_SMOOTH, B_PACE, B_CUT, B_FLX, B_DET, B_FLX2, B_EDGE, B_SOFT, B_SOL, B_ALAG,
        B_FPS, B_OVPOS, B_PRESET, B_PAUSE, B_SHORT, B_REPORT, B_ID, B_SHARE, B_USE, B_VER,
-       B_MAP60, B_VIG, B_GFX, B_WEATHER, B_HDR, B_T_PROTA, B_T_MIX, B_T_BORDA, B_T_B2, B_T_ICON, B_T_SOMBRA2, B_T_COMBO, B_T_VEIC, B_T_RAMPA, B_T_CHUD, B_LEVE, B_LONGE, B_CAMADA, B_T_LSGH, B_SYNC, B_SHORTM, B_LOADS, B_T_LIXO, B_CARGA, B_BVH, B_LOD, B_REFL, B_RTSH, B_NIDS };   /* 60 fps map + game options */
+       B_MAP60, B_VIG, B_GFX, B_WEATHER, B_HDR, B_T_PROTA, B_T_MIX, B_T_BORDA, B_T_B2, B_T_ICON, B_T_SOMBRA2, B_T_COMBO, B_T_VEIC, B_T_RAMPA, B_T_CHUD, B_LEVE, B_LONGE, B_CAMADA, B_T_LSGH, B_SYNC, B_SHORTM, B_LOADS, B_T_LIXO, B_CARGA, B_BVH, B_LOD, B_REFL, B_RTSH, B_RAD, B_NIDS };   /* 60 fps map + game options */
 struct brow { char kind; const char *label; uint8_t id; };
 #define BS(l) {V13_SEC, l, B_SEC}
 #define BR(l, i) {V13_ROW, l, i}
@@ -22,7 +22,7 @@ struct brow { char kind; const char *label; uint8_t id; };
  * Patches, Interface, Share. Latency reduction is the XRS Sync row on XRS now; Scene cut fix, Light mode, Sky & world fix and
  * Backlight fix are out of the menu (their keys keep the build defaults). */
 static const struct brow BG_GRAF[] = {BS("ENGINE"), {V13_ENGINE, "Frame gen", B_ENG}, BR("XRS Sync", B_SYNC), BR("Preset", B_PRESET),
-  BS("RESOLUTION"), BR("Render resolution", B_RES), BR("Dynamic resolution", B_DYN), BR("Sharpness", B_SHARP),   /* (RC21c) Adaptive load out of the menu */
+  BS("RESOLUTION"), BR("Render resolution", B_RES), BR("Dynamic resolution", B_DYN), BR("Sharpness", B_SHARP), BR("Blur radius", B_RAD),   /* (RC21c) Adaptive load out of the menu */   /* (mod5.2) */
   BS("OUTPUT"), BR("Output resolution", B_OUT), BR("HDR", B_HDR)};
 static const struct brow BG_ADVN[] = {BS("MOTION"), BR("Frame pacing", B_PACE), BR("Motion smoothing", B_SMOOTH), BR("XRS Smoothing", B_MBLUR), BR("XRS Smoothing strength", B_T_B2),
   BS("EDGES & IMAGE"), BR("Soft edges", B_SOFT), BR("Screen-edge blur", B_T_BORDA), BR("Blend unsure areas", B_T_MIX),
@@ -62,6 +62,7 @@ static const struct btk BTK[] = {
   {B_T_ICON, "icones", 2, {0, 1}, {"Off", "On"}, 1},
   {B_T_LIXO, "lixo_marca", 2, {0, 1}, {"Off", "On"}, 1},   /* (RC18) Cutscenes at 60: the -10000 marker is no vector only in its pixels (0 = the old rule, cutscenes at 30) */
   {B_T_LSGH, "lsg_hud", 3, {0, 1, 2}, {"Off", "When driving", "Always"}, 1},   /* (RC10) Lossless + Guard: HUD zones from the real N+1, Guard off the HUD (vg_guard bit 4096) */
+  {B_RAD, "srad", 6, {1, 1.5f, 2, 3, 4, 5}, {"1 px", "1.5 px", "2 px", "3 px", "4 px", "5 px"}, 1},   /* (mod5.3) raio da cruz do RCAS no Lossless (1 = o de sempre) */
 };
 #define NBTK BN(BTK)
 static float g_tk[NBTK]; static uint8_t g_tk_set[NBTK];   /* player's choice (config t_<key>); no choice = default */
@@ -122,7 +123,7 @@ static int g_gfxk[NGFXK], g_gfxk_set[NGFXK];
 static void big_cfg_line(const char *l) {
   for (int i = 0; i < NGFXK; i++) { int x; if (cfg_int(l, GFX_KEEP[i], &x)) { g_gfxk[i] = x; g_gfxk_set[i] = 1; } }
   { int v; if (cfg_int(l, "gfx_bvh", &v)) { g_bvh = v != 0; g_bvh_seen = 1; } if (cfg_int(l, "cfg_rc21f", &v)) g_cfg21 = v; if (cfg_int(l, "gfx_refl", &v)) { g_refl = v != 0; g_refl_seen = 1; } if (cfg_int(l, "gfx_rtsh", &v)) { g_rtsh = v != 0; g_rtsh_seen = 1; }   /* (RC21c) no key = On (boot3 default 1) */
-  if (cfg_int(l, "lod_scale", &v)) { g_lod = v >= 100 || v <= 0 ? 100 : v >= 85 ? 90 : v >= 75 ? 80 : 70; g_lod_seen = 1; } }
+  if (cfg_int(l, "lod_scale", &v)) { g_lod = v >= 100 || v <= 0 ? 100 : v >= 95 ? 100 : v >= 85 ? 90 : v >= 75 ? 80 : v >= 60 ? 70 : v >= 35 ? 50 : v >= 27 ? 30 : v >= 22 ? 25 : 20; g_lod_seen = 1; } }
   int v; if (cfg_int(l, "menu_pausa", &v)) g_bpause = v != 0;
   if (cfg_int(l, "cfg_rc13", &v)) g_cfg13 = v;
   if (cfg_int(l, "cfg_rc18", &v)) g_cfg18 = v;   /* (RC18) */
@@ -267,7 +268,7 @@ static const char CODE_AB[33] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
  * stay valid and mean what they meant: both Off. */
 static uint64_t code_span(void);
 static int g_ced, g_cpos, g_cmask; static uint8_t g_cbuf[CODE_NL];   /* g_cmask: letters changed while typing */   /* editing "Use a code": letters (alphabet indices) and the letter under the cursor */
-static const int CODE_RX[CODE_NF] = {4, 2, NRES, 2, NSHARP, 2, 3, 2, 4, 2, 5, 5, 2, 2, 2, 2, 2, 2, 4, 2, 2, 2, 2, 2, 4};
+static const int CODE_RX[CODE_NF] = {4, 2, NRES, 2, 10, 2, 3, 2, 4, 2, 5, 5, 2, 2, 2, 2, 2, 2, 4, 2, 2, 2, 2, 2, 5};   /* (mod5.3) campo 4 (nitidez) base 10 fixa: codigos antigos continuam valendo (8/9 aplicam como 7) */
 static const uint8_t CODE_ID[CODE_NF] = {B_ENG, B_SYNC, B_RES, B_DYN, B_SHARP, B_PACE, B_SMOOTH, B_MBLUR, B_T_B2, B_SOFT, B_T_BORDA, B_T_MIX,
   B_LONGE, B_CAMADA, B_T_SOMBRA2, B_T_PROTA, B_MAP60, B_T_ICON, B_FOV, B_VIG, B_GFX, B_WEATHER, B_T_LIXO, B_BVH, B_LOD};   /* (RC21c) + Game load: Lighter ray tracing, Draw distance; Adaptive load out */
 static uint64_t code_span(void) { uint64_t n = 1; for (int i = 0; i < CODE_NF; i++) n *= (uint64_t)CODE_RX[i]; return n; }
@@ -278,13 +279,13 @@ static int code_sync_of(int e) { return e == 7 ? g_mgs_on : e == 6 ? g_lss_on : 
 static void code_fields(int *f) {
   int e = eng_shown(); f[0] = 0; for (int i = 0; i < 4; i++) if (CODE_ENG[i] == e) f[0] = i;
   f[1] = code_sync_of(e) != 0; f[2] = g_set.res % NRES; f[3] = g_res_dyn != 0; f[4] = g_set.sharp % NSHARP; f[7] = g_set.blur != 0;
-  f[16] = g_map60 != 0; f[19] = g_no_vig != 0; f[20] = g_set.gfx != 0; f[21] = g_weather != 0; f[23] = g_bvh != 0; f[24] = g_lod >= 100 ? 0 : g_lod >= 90 ? 1 : g_lod >= 80 ? 2 : 3;
+  f[16] = g_map60 != 0; f[19] = g_no_vig != 0; f[20] = g_set.gfx != 0; f[21] = g_weather != 0; f[23] = g_bvh != 0; f[24] = g_lod >= 100 ? 0 : g_lod >= 90 ? 1 : g_lod >= 80 ? 2 : g_lod >= 60 ? 3 : 4;
   for (int i = 0; i < CODE_NF; i++) { int t = btk_find(CODE_ID[i]); if (t >= 0) f[i] = btk_idx(t); }
 }
 static void code_now(uint8_t *o) {   /* current options -> 8 letters */
   int f[CODE_NF]; code_fields(f);
   uint64_t v = 0; for (int i = 0; i < CODE_NF; i++) v = v * (uint64_t)CODE_RX[i] + (uint64_t)f[i];
-  v += code_span() * (uint64_t)((g_refl != 0) | (g_rtsh != 0) << 1);
+  v += code_span() * (uint64_t)((g_refl != 0) | (g_rtsh != 0) << 1 | ((g_lod == 25 ? 1 : g_lod == 30 ? 2 : g_lod == 20 ? 3 : 0)) << 2);   /* (mod5.1) bits 2-3: 25/30/20% */
   for (int i = CODE_NL - 2; i >= 0; i--) { o[i] = (uint8_t)(v & 31u); v >>= 5; }
   uint64_t w = 0; for (int i = 0; i < CODE_NL - 1; i++) w = w << 5 | o[i]; o[CODE_NL - 1] = (uint8_t)code_chk(w);
 }
@@ -294,7 +295,7 @@ static const char *code_str(const uint8_t *c, int cur) {   /* "LPZ-7KQ2-M4XA"; c
   o[n] = 0; return o;
 }
 static int code_old(const uint8_t *c) {   /* the first 5 letters are a valid code from before 2.0 */
-  static const int RX[13] = {3, 2, 2, 2, 4, NSHARP, 2, 2, 2, 2, 2, 5, 4};
+  static const int RX[13] = {3, 2, 2, 2, 4, 10, 2, 2, 2, 2, 2, 5, 4};   /* (mod5.3) base 10 fixa no campo da nitidez (codigos 5 letras antigos) */
   uint32_t v = 0; for (int i = 0; i < 4; i++) v = v << 5 | (c[i] & 31u);
   if ((c[4] & 31u) != code_chk_old(v)) return 0;
   for (int i = 12; i >= 0; i--) v /= (uint32_t)RX[i];
@@ -308,14 +309,14 @@ static int code_try(const uint8_t *c, int mask) {   /* "Use a code": an old 5-le
 static int code_apply(const uint8_t *c) {   /* 8 letters -> options; 0 = invalid (g_msg says why) */
   uint64_t v = 0; for (int i = 0; i < CODE_NL - 1; i++) v = v << 5 | (c[i] & 31u);
   int f[CODE_NF], ok = (c[CODE_NL - 1] & 31u) == code_chk(v);
-  if (ok) { for (int i = CODE_NF - 1; i >= 0; i--) { f[i] = (int)(v % (uint64_t)CODE_RX[i]); v /= (uint64_t)CODE_RX[i]; } ok = v < 4; }   /* what is left = reflections, RT shadows */
+  if (ok) { for (int i = CODE_NF - 1; i >= 0; i--) { f[i] = (int)(v % (uint64_t)CODE_RX[i]); v /= (uint64_t)CODE_RX[i]; } ok = v < 16; }   /* what is left = reflections, RT shadows, (mod5.1) 2 bits draw distance 25/30/20% */
   if (!ok) { snprintf(g_msg, sizeof g_msg, code_old(c) ? "  Old code (before 2.0). Make a new one." : "  Invalid code. Check the letters."); return 0; }
   /* the presets' way: every key from the build default (hidden ones included), then the code's fields */
   for (int t = 0; t < NBTK; t++) if (BTK[t].id != B_FLX) { g_tk[t] = BTK[t].def; g_tk_set[t] = 0; }
   for (int i = 0; i < CODE_NF; i++) { int t = btk_find(CODE_ID[i]); if (t < 0) continue;
     g_tk[t] = BTK[t].v[f[i] < BTK[t].n ? f[i] : 0]; g_tk_set[t] = g_tk[t] != BTK[t].def; }
   for (int t = 0; t < NBTK; t++) if (BTK[t].id != B_FLX) tune_put(BTK[t].key, btk_val(t));
-  g_set.res = f[2]; g_res_dyn = f[3]; g_set.sharp = f[4]; g_set.blur = f[7]; g_map60 = f[16]; g_no_vig = f[19]; g_set.gfx = f[20]; g_weather = f[21]; g_carga = 0; g_bvh = f[23]; g_refl = (int)(v & 1); g_rtsh = (int)(v >> 1 & 1); { static const int LV[4] = {100, 90, 80, 70}; g_lod = LV[f[24] & 3]; }
+  g_set.res = f[2]; g_res_dyn = f[3]; g_set.sharp = f[4] >= NSHARP ? NSHARP - 1 : f[4]; g_set.blur = f[7]; g_map60 = f[16]; g_no_vig = f[19]; g_set.gfx = f[20]; g_weather = f[21]; g_carga = 0; g_bvh = f[23]; g_refl = (int)(v & 1); g_rtsh = (int)(v >> 1 & 1); { static const int LV[5] = {100, 90, 80, 70, 50}; int ld = (int)(v >> 2 & 3); g_lod = f[24] < 4 ? LV[f[24]] : ld == 1 ? 25 : ld == 2 ? 30 : ld == 3 ? 20 : 50; }   /* (mod5.1) 25/30/20% nos bits 2-3 */   /* (mod5.3) nitidez 8/9 de codigo antigo cai em 7 */
   blur_apply(); s2_bits(); g_bcust = 0;
   /* engine and XRS Sync: the engine only through the switch box (pending, asked when the menu closes), as on the Frame gen row */
   int e = CODE_ENG[f[0]], cur = eng_cur(), sy = f[1], note = 0;
@@ -420,10 +421,11 @@ static void big_help(int id, const char **t, const char **l) {
   case B_BVH: *t = "Lighter ray tracing"; l[0] = "Ray tracing uses a simpler copy"; l[1] = "of the city: far or small things"; l[2] = "can look simpler in reflections."; l[3] = "~Applies after a game restart."; break;
   case B_REFL: *t = "Lighter reflections"; l[0] = "Half the size of the reflection"; l[1] = "map: reflections on cars and"; l[2] = "glass look a bit softer."; l[3] = "~Applies after a game restart."; break;
   case B_RTSH: *t = "Lighter RT shadows"; l[0] = "No ray traced shadows from moving"; l[1] = "objects and from distant lights:"; l[2] = "fewer fine shadows at night."; l[3] = "~Applies after a game restart."; break;
-  case B_LOD: *t = "Draw distance"; l[0] = "100% is the game as it comes."; l[1] = "90%, 80% or 70%: less detail far"; l[2] = "away, less load on the console."; l[3] = "~Applies after a game restart."; break;
+  case B_LOD: *t = "Draw distance"; l[0] = "100% is the game as it comes."; l[1] = "90, 80, 70, 50, 30, 25 or 20%:"; l[2] = "less detail far away, less load."; l[3] = "~Applies after a game restart."; break;
   case B_GFX: *t = "Lighter graphics"; l[0] = "Lighter shadows and fog:"; l[1] = "steadier 60 FPS."; l[2] = "~Applies after a game restart."; break;
   case B_WEATHER: *t = "Weather fix"; l[0] = "Rain, storms, fog and seasons."; l[1] = "~Applies after a game restart."; break;
-  case B_SHARP: *t = "Sharpness"; l[0] = "Off to 6. 4 is the default."; break;
+  case B_SHARP: *t = "Sharpness"; l[0] = "Off to 7. 7 is 1.0x (max)."; break;
+  case B_RAD: *t = "Blur radius"; l[0] = "Radius where the sharpening"; l[1] = "looks for contrast. 1 px: small"; l[2] = "detail and texture. 5 px:"; l[3] = "bigger contrasts only."; break;
   case B_OUT: *t = "Output resolution"; l[0] = "Resolution sent to your TV."; if (xrs_4k_only()) { l[1] = "XRS always runs at 4K."; l[2] = "Your PS5 scales it down for"; l[3] = "a 1080p or 1440p TV."; } break;   /* (RC9) */
   case B_FOV: *t = "Field of view"; l[0] = "How much of the world you see."; l[1] = "106% is a little wider."; break;
   case B_MBLUR: *t = "XRS Smoothing"; l[0] = "Smooths fast-moving cars and their"; l[1] = "shadows on every frame you see."; l[2] = "Your character stays sharp."; l[3] = blur_off_why() ? "~XRS only." : "Off by default."; break;
@@ -562,8 +564,8 @@ static int big_change(int id, int d, uint32_t pressed) {
   case B_BVH: g_bvh = !g_bvh; if (g_bvh != g_bvh_boot) snprintf(g_msg, sizeof g_msg, "  Applies after game restart"); return 0;
   case B_REFL: g_refl = !g_refl; if (g_refl != g_refl_boot) snprintf(g_msg, sizeof g_msg, "  Applies after game restart"); return 0;
   case B_RTSH: g_rtsh = !g_rtsh; if (g_rtsh != g_rtsh_boot) snprintf(g_msg, sizeof g_msg, "  Applies after game restart"); return 0;
-  case B_LOD: { static const int LV[4] = {100, 90, 80, 70}; int k = 0; for (int i = 0; i < 4; i++) if (LV[i] == g_lod) k = i;
-    g_lod = LV[(k + 4 + (d > 0 ? 1 : -1)) % 4]; if (g_lod != g_lod_boot) snprintf(g_msg, sizeof g_msg, "  Applies after game restart"); return 0; }
+  case B_LOD: { static const int LV[8] = {100, 90, 80, 70, 50, 30, 25, 20}; int k = 0; for (int i = 0; i < 8; i++) if (LV[i] == g_lod) k = i;
+    g_lod = LV[(k + 8 + (d > 0 ? 1 : -1)) % 8]; if (g_lod != g_lod_boot) snprintf(g_msg, sizeof g_msg, "  Applies after game restart"); return 0; }
   case B_WEATHER: menu_change(1, AV_WEATHER, d > 0 ? BT_RIGHT : BT_LEFT); return 1;
   case B_USE: if (pressed & BT_CROSS) { code_now(g_cbuf); g_ced = 1; g_cpos = 0; g_cmask = 0; } return 0;
   case B_PRESET: if (g_set.modo != 8) { menu_change(0, IT_PRESET, d > 0 ? BT_RIGHT : BT_LEFT); return 1; }
