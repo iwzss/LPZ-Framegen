@@ -305,7 +305,7 @@ void *mh_flip(void *dcb, int handle, int idx, unsigned mode, int64_t arg) {
           if (s->rate_mode == want && s->held_run >= 4) { s->rate_fix++; s->held_run = 0; }
           s->rate_mode = want; s->rate_set++; s->rate_tick = 0;
         }
-        int dup = 1;
+        int dup = s->fg_on;   /* (mod5.5) frame gen off: no extra flip, so a 60 FPS game patch (Leonida EE) keeps its 60 */
         if (s->fg_on && !s->rest_hold && (!s->veil || s->ex_order)) {   /* veil: only XRS keeps generating while hidden */
           if (0) {
 #ifndef FOUR_BUF

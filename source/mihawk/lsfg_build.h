@@ -341,7 +341,8 @@ static uint32_t lp_build_stream(uint32_t *w, int k, int h, int solo, uint32_t *o
   if (!solo && 0) { at = gpu_ts(at, mk + 0x208); ts_mid = 1; }   /* disabled: profile mark at the start of the list */
   for (uint32_t i = 0; i < g_lp->npasses; i++) {
     const struct lp_pass *p = &g_lp->passes[i];
-    if (solo != (p->mode == 4)) continue;
+    /* (mod5.5) sharpening with frame gen off: the RCAS pass of the real frame (-2) also runs in the "game only" list */
+    if (solo ? !(p->mode == 4 || (p->mode == 2 && p->push[0] == SHARP_MARK && p->ref[4] == -2)) : p->mode == 4) continue;
     if (p->mode == 10) continue;   /* XRS Sync: only in its own list */
     if (fn_skip_pass(p)) continue;   /* (TEST92-BLUR2) */
     if (!solo && lp_ov_skip(p)) continue;
