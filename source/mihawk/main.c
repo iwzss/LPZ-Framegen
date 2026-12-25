@@ -2126,17 +2126,23 @@ static uint32_t grid_step(struct sync_grid *g, uint32_t A, uint32_t last, int lo
   return A + (uint32_t)(uint64_t)w; }
 /* (RC21f) tune corte_topo (live, default 0 = RC21e): the gate's margin follows the whole cost after the gate (max + 0.3 ms) instead of
  * stopping at 2.5 ms, so a mid that would still be writing the buffer at its vsync is skipped. Every late mid avoided this way is a
- * skipped one (the real frame repeats). More than 2% of skips in 10 s = back to 2.5 ms for 30 s. Never above 7 ms. */
+ * skipped one (the real frame repeats). More than 2% of skips in 10 s = back to 2.5 ms for 30 s. Never above 7 ms.
+ * (mod5.6, debug) the three limits are tune keys too: ct_pct (% of skips in 10 s, default 2; 100 = never reverts),
+ * ct_teto (margin ceiling in ms, default 7), ct_volta (seconds back to 2.5 ms after too many skips, default 30).
+ * The corte_topo / ct_* lines are kept when main() rewrites tune.txt at the game start. */
 static float corte_topo(pid_t pid, FILE *f, int t, float mx, float def) {
-  static uint32_t p[2], l0; static int t0 = -1, t_off = -1000, st = -1; uint32_t c[2] = {0, 0}, l = 0; int on = tune_num("corte_topo", 0.0f) >= 0.5f;
+  static uint32_t p[2], l0; static int t0 = -1, t_off = -100000, st = -1; uint32_t c[2] = {0, 0}, l = 0; int on = tune_num("corte_topo", 0.0f) >= 0.5f;
+  float pct = tune_num("ct_pct", 2.0f); if (pct < 0.0f) pct = 0.0f; if (pct > 100.0f) pct = 100.0f;
+  float teto = tune_num("ct_teto", 7.0f); if (teto < 2.5f) teto = 2.5f; if (teto > 30.0f) teto = 30.0f;
+  int volta = (int)(tune_num("ct_volta", 30.0f) + 0.5f); if (volta < 0) volta = 0;
   kernel_proc_copyout(pid, g_va + g_lp->off_ui + 409 * 4, c, 8); kernel_proc_copyout(pid, g_va + g_lp->off_ui + 452 * 4, &l, 4);
   if (t0 < 0 || c[0] < p[0] || c[1] < p[1] || l < l0) { t0 = t; p[0] = c[0]; p[1] = c[1]; l0 = l; }
   if (t - t0 >= 10) { uint32_t r = c[0] - p[0], k = c[1] - p[1], lt = l - l0; t0 = t; p[0] = c[0]; p[1] = c[1]; l0 = l;
     if (r + k) fprintf(f, "t=%d corte_topo=%d: em 10 s, meios %u, tardios %u (%.1f%%), pulos %u (%.1f%%)\n", t, on, r, lt, r ? 100.0 * lt / r : 0.0, k, 100.0 * k / (r + k));
-    if (on && k * 50 > r + k && t - t_off >= 30) { t_off = t; fprintf(f, "t=%d corte_topo: pulos acima de 2%%, margem volta a 2,5 ms por 30 s\n", t); } }
-  int a = on && t - t_off >= 30; if (a != st) { st = a; fprintf(f, "t=%d corte_topo: %s\n", t, a ? "margem = custo depois do portao + 0,3 ms" : "margem com teto de 2,5 ms"); }
+    if (on && (r + k) && k * 100.0f > pct * (float)(r + k) && t - t_off >= volta) { t_off = t; fprintf(f, "t=%d corte_topo: pulos acima de %.0f%%, margem volta a 2,5 ms por %d s\n", t, pct, volta); } }
+  int a = on && t - t_off >= volta; if (a != st) { st = a; fprintf(f, "t=%d corte_topo: %s\n", t, a ? "margem = custo depois do portao + 0,3 ms" : "margem com teto de 2,5 ms"); }
   if (!a) return def;
-  float m = mx + 0.3f; return m < def ? def : m > 7.0f ? 7.0f : m; }
+  float m = mx + 0.3f; return m < def ? def : m > teto ? teto : m; }
 static void sync_tick(pid_t pid, FILE *f, struct mh_state *s, int t) {
   if (!g_sync_pipe || !g_lp || s->stage != 5) return;
   uint32_t want0 = g_sync_md > 0 ? g_mid_words[0] : 0, want1 = g_sync_md > 0 ? g_mid_words[1] : 0;
@@ -3505,7 +3511,10 @@ int main(void) {
     fo = -1;   /* (RC13) the optical flow row is the engine now: the combo never starts from the config (only "fluxo 9" by hand in tune.txt) */
     if (mgs && mx) fo = 12;
     else if (lss && mx) fo = 13;   /* (RC15) engine Lossless with XRS Sync on: the XRS engine + "fluxo 13" (sy_build_lsl) */   /* (RC14) engine MihawkGen with XRS Sync on: the XRS engine + "fluxo 12" (syncmg.h), built at the opening */
-    FILE *tf = fopen("/data/lpz/tune.txt", "w"); if (tf) { fputs(LPZ_TUNE_TXT, tf); fclose(tf); } g_tune_wr++;
+    { char keep[512]; size_t kl = 0; keep[0] = 0;   /* (mod5.6) hand-added lines that survive the reset (corte_topo and its limits) */
+      FILE *of = fopen("/data/lpz/tune.txt", "r");
+      if (of) { char ln[128], k[32]; float x; while (fgets(ln, sizeof ln, of)) if (sscanf(ln, "%31s %f", k, &x) == 2 && (!strcmp(k, "corte_topo") || !strcmp(k, "ct_pct") || !strcmp(k, "ct_teto") || !strcmp(k, "ct_volta")) && kl + 48 < sizeof keep) kl += (size_t)snprintf(keep + kl, sizeof keep - kl, "%s %g\n", k, x); fclose(of); }
+      FILE *tf = fopen("/data/lpz/tune.txt", "w"); if (tf) { fputs(LPZ_TUNE_TXT, tf); if (kl) fputs(keep, tf); fclose(tf); } g_tune_wr++; }
     if (fo >= 0) tune_put("fluxo", fo); }   /* (RC13) replaced in place: one "fluxo" line only (the old append left two and the reader took the stale one) */
   /* Another LPZ already installed the hook in this game (a second launcher still alive): exit before opening
    * the log or touching the crash marker and the settings (idea from thegl0w). */
