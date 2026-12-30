@@ -1,4 +1,4 @@
-# Fork local — notas (mod5.4 → mod5.7)
+# Fork local — notas (mod5.4 → mod5.8)
 
 Fork local de `Lilpez/LPZ-Framegen` (tag `v2.0`), branch `local`. Notas completas
 por versão (com testes, hashes e passo a passo do console) ficam fora do repo em
@@ -76,6 +76,36 @@ Commit `e01208e`.
 - Testado no console: LEE `60 FPS=0` + frame gen Off → 30 FPS; LEE `60 FPS=1`
   + frame gen Off → 60 FPS com o timer 1/3000 do LEE.
 
+## mod5.8 — nitidez RCAS no XRS puro (quadro real e gerado)
+
+Commit `6ee380b`.
+
+- `source/xrs/sharp/sharp_xrs.comp` (+ `build_xrs.sh`, `mksharp_xrs.py`,
+  `source/lsfg/sharp_xrs_k.h`): cópia do `sharp.comp` com a trava do portão do
+  XRS Sync (`if (ui.w[408] == 0u || ui.w[407] != 4u) return;`) para o passe do
+  quadro gerado. Kernel 1024 B, mesmo layout/rsrc do RCAS do Lossless.
+- `source/mihawk/sharp_xrs.h` (`sx_build`/`sx_upload`): no pipe `EXB` (XRS puro,
+  4K) adiciona dois kernels (o RCAS sem trava e o com trava, em `0x1e0000` e
+  `0x1e0400`) e dois passes `TTBBIT` com `SHARP_MARK`/`SHARP_RAD_MARK`:
+  - real: `mode 4`, `ref[4] = -2`, inserido antes do primeiro overlay real (a
+    lista “só jogo” que o XRS anexa ao quadro real no `ex_order`; o fallback
+    `vg_sync_rsv` copia o real já nítido para `-3`);
+  - gerado: `mode 10`, `ref[4] = -4`, inserido depois do `rg_sol` e antes dos
+    overlays; o kernel testa o portão e não escreve quando o meio é pulado.
+- `lsfg_build.h`: filtros de `lp_mid_in`/`lp_build_stream` pulam os passes
+  quando o bloco não foi carregado; `dep_need` recebe `0x10` (só o binding 4
+  escreve); `lp_sharp_apply` ao vivo usa `g_sh_off[14/15]` (real, listas só
+  jogo) e `g_sh_mid[k]` (gerado), sem UI nova. `lite.h`: os kernels novos ficam
+  nas listas com o XRS Lite e são pulados no log de nomes. `icons.h`: `g_bck`
+  ganha 2 slots. `main.c`: `sx_build()` após cada `fn_build()`, `sx_upload()`
+  antes de montar as listas no `lsfg_upload`; se o upload falha, XRS roda sem
+  nitidez.
+- Só `EXB`/XRS puro; combo `EXL` (Lossless/MihawkGen no XRS Sync) e `EXI` não
+  foram tocados. O `sx_upload` confere leitura dos dois blocos; log:
+  `nitidez no XRS (RCAS, 4K, XRS puro): ok: real k113 ..., gerado k114 ...` e
+  `nitidez no XRS (RCAS): ok: ...`.
+- Testado no console pelo usuário: nitidez funcionando no XRS.
+
 ## Build / instalação (PS5 192.168.100.111, fw 13.60)
 
 `build_host.sh` em `~/sysadmin/ps5-backups/lpz-mod5.N/build/` (SDK em
@@ -88,3 +118,4 @@ Commit `e01208e`.
 | mod5.5 | `ca9dba46f6c637bd6d4bc668411d4431e9a6035913458b5b0e4b3395012d5557` | `214d19f` |
 | mod5.6 | `0eb298841b14ae904a5d8d1eb0dfa73b0d095a8c1e2814778909664794e0bd29` | `62294d9` |
 | mod5.7 | `ce23c5d2aca2c4d96820e51338b6726875e479ae72a040baac26c3ca289a152b` | `e01208e` |
+| mod5.8 | `a48d0e75cccbd23595082e9cbe9988249b191e2ef75359dafb51c27ebf3267bb` | `6ee380b` |
