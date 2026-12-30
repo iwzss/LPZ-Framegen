@@ -1,4 +1,4 @@
-# Fork local — notas (mod5.4 → mod5.8)
+# Fork local — notas (mod5.4 → mod6.2)
 
 Fork local de `Lilpez/LPZ-Framegen` (tag `v2.0`), branch `local`. Notas completas
 por versão (com testes, hashes e passo a passo do console) ficam fora do repo em
@@ -75,6 +75,32 @@ Commit `e01208e`.
   a condição dentro do `blob.c` custaria +48 B (6395 → 6443, limite 6400).
 - Testado no console: LEE `60 FPS=0` + frame gen Off → 30 FPS; LEE `60 FPS=1`
   + frame gen Off → 60 FPS com o timer 1/3000 do LEE.
+
+## mod6.2 — XRS puro sem XRS Sync (gerador na lista normal)
+
+Commit `9270a03`.
+
+- `source/mihawk/lsfg_build.h`: `lp_xns()` passa a ser sempre verdadeiro para o
+  `EXB` (XRS puro). `lp_build_stream` (não-solo) inclui os passes `mode 10` do
+  XRS filtrados por `lp_xrs10_in` (fora: `vg_sync_gate`, overlays/menu `mode 10`,
+  fluxo `EX_SK`, e no `lite` o mesmo `lt_keep` do meio) e os passes `mode 4`
+  (quadro real, nitidez e UI). Os passes `mode 10` usam as tabelas normais
+  (`g_ex4 = 0`: `-3` e `-4` apontam para o 3º buffer); o sharp do quadro gerado
+  grava em `g_sh_off[0..5]` e o do real em `g_sh_off[8..13]` (e `14/15` no
+  `solo`), então `lp_sharp_apply` continua valendo ao vivo. `lp_mid_in` e a
+  lista do meio ficam sem uso no XRS.
+- `source/mihawk/main.c`: `ex_mode(10)` = 0 (sem `ex_order`, sem 4º buffer);
+  `sync_tick` não publica `dbl_words` no XRS e força `w407 = 4` + `w408 = 1`;
+  `lsfg_upload` grava `w407/w408` antes do `pipe_publish`; o estado `veil`
+  fica 0 no XRS (o `g_veil` local segue cuidando do indicador de carga), então
+  o blob gera durante a tela de carga e o `vg_ext` roda a varredura da cópia
+  dos vetores — sem isso o véu esperava 96 s e a geração começava com vetores
+  com lixo, travando o jogo. Sem mudança no blob (continua 6395 B).
+- Testado no console: tearing abaixo de 30 sumiu, geração continua como no
+  Lossless Scaling com XRS Sync desligado; `extrapolacao: desligada`. Build
+  final `2.0.0-mod6.3` (`sha256 d22927cbbd90e8acf47d41805e9ea51bb94cd091aec50e52b28a49ea12c51a25`)
+  embute o caminho como padrão (sem marker de teste);
+  `/data/lpz/xrs_sem_sync` deixou de ser lido.
 
 ## mod5.8 — nitidez RCAS no XRS puro (quadro real e gerado)
 
