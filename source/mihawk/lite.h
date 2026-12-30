@@ -56,6 +56,7 @@ static int lt_fail(const char *w) { g_lt_ok = 0; snprintf(g_lt_why, sizeof g_lt_
  * (37-39: the camera of the mask's C and the gdec's rigid table), decb (30), gmont full/lean (EX_KW_N + 1/2) and the lite2_k.h kernels.
  * The EX gdec (40) never: lt_gdec_tm replaces it. */
 static int lt_keep_m(uint32_t k, int m) {
+  if ((int)k == g_sx_kr || (int)k == g_sx_km) return 1;   /* (mod5.8) nitidez do XRS fica nas listas com o Lite */
   if (k >= LT2_K0) return (m & 2) != 0;
   if (k >= LT_K0) return k != LT_K0 + LTK_CJ || (m & 4) != 0;
   if (k == EX_KW_N) return 1;
@@ -214,6 +215,7 @@ static const char *lt_name(uint32_t k) { return k >= LT2_K0 ? LT2_NAMES[k - LT2_
 static void lt_log_passes(FILE *f, int t) {
   static int done; if ((done & (1 << g_lite_on)) || !g_lt_ok) return; done |= 1 << g_lite_on;   /* (TEST86-LITE) once per list kind */
   for (uint32_t i = 0; i < EXB.npasses; i++) { const struct lp_pass *p = &EXB.passes[i]; if (p->mode != 10 || p->k < LT_K0) continue;
+    if ((int)p->k == g_sx_km || (int)p->k == g_sx_kr) continue;   /* (mod5.8) kernels de nitidez do XRS (fora do LT_NAMES) */
     const struct lp_kernel *k = &EXB.kernels[p->k];
     fprintf(f, "t=%d XRS Lite: passe %u kernel %s (k%u em %#x) grupos %u x %u threads %u lds %u vgpr %u rsrc %#x/%#x\n", t, i, lt_name(p->k), p->k, k->off,
             p->gx, p->gy, k->lx * k->ly * k->lz, ((k->rsrc2 >> 15) & 0x1ffu) * 512u, ((k->rsrc1 & 63u) + 1u) * 8u, k->rsrc1, k->rsrc2); }

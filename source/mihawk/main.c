@@ -1224,6 +1224,8 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
   memcpy(code, g_lp->code, g_lp->code_len);
   uint32_t hi = (uint32_t)(g_va >> 32);
   for (unsigned j = 0; j < g_lp->nhipatch; j++) { uint32_t *w = (uint32_t *)code + g_lp->hipatch[j]; *w = (*w & 0xffff0000u) | (hi & 0xffffu); }
+  g_sx_up = 0;
+  if (g_lp == &EXB && g_sx_ok) { g_sx_up = sx_upload(pid, f) == 0; fprintf(f, "nitidez no XRS (RCAS): %s\n", g_sx_up ? g_sx_why : "bloco de codigo nao foi aceito: XRS sem nitidez"); }
   b2_prep(1); g_ml = g_lp == &EXB && g_fn_send ? ml_want(leve2_want(lite_eff())) : 0;   /* (RC25) before the lists: the real one depends on it */   /* (TEST92-BLUR2) the real list carries mbl2r only if block XC3 goes up below (fn_upload uses the same decision) */
   for (int k = 0; k < 2; k++) for (int h = 0; h < LP_NVAR; h++) for (uint32_t p = 0; p < g_lp->npasses; p++)
     lp_build_table((uint32_t *)(tables + ((uint64_t)(k * LP_NVAR + h) * g_lp->npasses + p) * (uint64_t)g_lp->table_sz), &g_lp->passes[p], k);
@@ -3539,6 +3541,7 @@ int main(void) {
   ic_build(); bc_build(); fprintf(f, "icones do mundo (TEST81): montagem %s\ncaptura da bancada (TEST81): montagem %s\n", g_ic_why, g_bc_why);
   lt_build(); fprintf(f, "XRS Lite (TEST81-LITE): montagem %s\n", g_lt_ok ? g_lt_why : g_lt_why[0] ? g_lt_why : "nao montado");
   fn_build(); fprintf(f, "leve2 (TEST90 WP1/WP2): montagem %s\n", g_fn_why);
+  sx_build(); fprintf(f, "nitidez no XRS (RCAS, 4K, XRS puro): %s\n", g_sx_why);
   mg_menu_add(); fprintf(f, "menu grande no MihawkGen + Guard: %s\n", g_mgm_why);   /* (RC14) */
   fprintf(f, "blur2 (TEST92): montagem %s\n", g_fn_ok ? g_b2_why : "sem o bloco 3");
 #ifdef NO_LSFG
@@ -3616,6 +3619,7 @@ int main(void) {
       fprintf(f, "menu grande no MihawkGen + Guard (%dp): %s\n", r, g_mgm_why);
       if (g_ex_src != &EX) {   /* (RC2) XRS of this size: EXI/EXB again from its pipe; icons, bench capture, Lite and combo stay at 4K */
         ic_build(); bc_build(); lt_build(); fn_build();
+        sx_build();   /* (mod5.8) saida menor: sem nitidez no XRS */
         cb_fail("combo only at 4K output (RC2)"); g_combo_built = 1; EXL.npasses = 0;
         fprintf(f, "XRS %dp: pipe %ux%u proprio (%u passes); icones/bancada/Lite/combo: so em 4K; leve2: %s; blur2: %s\n", r, ow, oh, EXB.npasses, g_fn_why, g_fn_ok ? g_b2_why : "sem o bloco 3");
 #ifdef NO_LSFG

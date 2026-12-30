@@ -88,7 +88,7 @@ static int ic_build(void) {
  * vectors, depth, EXT) written LINEAR into 3 free areas of the pipe (one per cycle), read by the CPU after the GPU closes them. */
 static const uint32_t BC_RG[3][2] = {{0x10000, 0x7c0000}, {0x1000000, 0x1650000}, {0x4670000, 0x4cb0000}};   /* = combo's CB_PERS[0], CB_FIX, CB_CAP */
 static struct lp_pipe EXB;
-static struct lp_kernel g_bck[EX_KW_N + 4 + LT_NK + LT2_NK + FN_NK + MK_NK];   /* (TEST90 WP1) + FN_NK */ static struct lp_pass g_bcp[256]; static struct lp_image g_bci[128];   /* (TEST81-LITE) + the XRS Lite kernels (lite.h) */
+static struct lp_kernel g_bck[EX_KW_N + 4 + LT_NK + LT2_NK + FN_NK + MK_NK + 2];   /* (TEST90 WP1) + FN_NK; (mod5.8) +2 kernels do RCAS do XRS */ static struct lp_pass g_bcp[256]; static struct lp_image g_bci[128];   /* (TEST81-LITE) + the XRS Lite kernels (lite.h) */
 static int g_bc_ok, g_bc_img0; static char g_bc_why[160];
 static int bc_fail(const char *w) { EXB = EXI; g_bc_ok = 0; snprintf(g_bc_why, sizeof g_bc_why, "%s", w); return 0; }
 static int bc_build(void) {

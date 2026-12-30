@@ -82,6 +82,7 @@ static int lp_pack_load(const char *path, char *why, size_t whysz, uint32_t res)
 #define SHARP_MARK 0xEEEE0003u
 #define SHARP_RAD_MARK 0xEEEE0004u   /* (mod5.2) push[1]: raio em px da cruz do RCAS (tune srad, 1..3) */
 static uint32_t g_sh_off[16], g_sh_mid[2];
+static int g_sx_ok, g_sx_up, g_sx_kr = -1, g_sx_km = -1;   /* (mod5.8) nitidez no XRS puro: montado/carregado e kernels (real/gerado) */
 static float tune_num(const char *key, float def);
 static uint32_t sharp_scale_bits(void) { float f = g_set.sharp == 0 ? 0.0f : exp2f(-SHARP_VAL[g_set.sharp]); uint32_t u = 0; memcpy(&u, &f, 4); return u; }
 static uint32_t sharp_rad_bits(void) { float r = tune_num("srad", 1.0f); if (!(r >= 1.0f)) r = 1.0f; if (r > 5.0f) r = 5.0f; uint32_t u = 0; memcpy(&u, &r, 4); return u; }
@@ -343,6 +344,7 @@ static uint32_t lp_build_stream(uint32_t *w, int k, int h, int solo, uint32_t *o
     const struct lp_pass *p = &g_lp->passes[i];
     /* (mod5.5) sharpening with frame gen off: the RCAS pass of the real frame (-2) also runs in the "game only" list */
     if (solo ? !(p->mode == 4 || (p->mode == 2 && p->push[0] == SHARP_MARK && p->ref[4] == -2)) : p->mode == 4) continue;
+    if (g_lp == &EXB && p->mode == 4 && (int)p->k == g_sx_kr && !g_sx_up) continue;   /* (mod5.8) nitidez do real no XRS */
     if (p->mode == 10) continue;   /* XRS Sync: only in its own list */
     if (fn_skip_pass(p)) continue;   /* (TEST92-BLUR2) */
     if (!solo && lp_ov_skip(p)) continue;
@@ -553,6 +555,7 @@ static int g_sy_nskip, g_sy_nhist;   /* passes inside / outside the condition in
 static int fn_is_mbl(const struct lp_pass *p);   /* final.h */
 static int lp_mid_in(const struct lp_pass *p) {   /* the pass goes into the mid list with the current switches */
   if (p->mode != 10) return 0;
+  if (g_lp == &EXB && (int)p->k == g_sx_km) return g_sx_up;   /* (mod5.8) nitidez do gerado no XRS: so com o bloco carregado */
   if ((g_enx & ENX_MBL) && fn_is_mbl(p)) return 0;   /* (RC22) */
 #ifdef EX_KW_N
   if (g_mid_skip && g_lp == &EXB && p->k < EX_KW_N && EX_SK[p->k]) return 0;   /* unused flow chain: left out of the list */
@@ -601,7 +604,7 @@ static uint32_t lp_build_mid(uint32_t *w, int k) {
 #ifdef EX_KW_N
     if (LPZ_DEP_BAR && g_lp == &EXB && g_lp->nkernels >= EX_KW_N && n > 0) {   /* after the gate: dependency barrier only */
       if (n == 1) { g_ndw = g_ndr = 0; g_dep_sync = 0; }   /* the gate ended with the full barrier */
-      if (dep_need(p, p->k < EX_KW_N ? EX_KW[p->k] : p->k == EX_KW_N ? 0x3f80u : p->k == EX_KW_N + 1 || p->k == EX_KW_N + 2 ? g_ic_gkw : p->k == EX_KW_N + 3 ? 0x3c0u : 0xffffu)) at = dep_sync(at);   /* (TEST81) icon pass: writes the frame (7) and the capture images (8..13) */
+      if (dep_need(p, p->k < EX_KW_N ? EX_KW[p->k] : (int)p->k == g_sx_km ? 0x10u : p->k == EX_KW_N ? 0x3f80u : p->k == EX_KW_N + 1 || p->k == EX_KW_N + 2 ? g_ic_gkw : p->k == EX_KW_N + 3 ? 0x3c0u : 0xffffu)) at = dep_sync(at);   /* (TEST81) icon pass: writes the frame (7) and the capture images (8..13) */
       g_dep_bar = 1; g_light_bar = 0; }
 #endif
     int mc = n > 0 ? ml_cam_at(p) : -1;   /* (RC25) the camera solve starts here, no barrier: it runs while gdec does (gdec reads nothing it writes) */
@@ -661,3 +664,4 @@ static int lp_dbl_setup(pid_t pid, FILE *f, struct mh_state *s) {
 #include "combo.h"   /* XRS combo: builds EXL (needs EX, LG50, lp_* above) */
 #include "lgmenu.h"  /* (RC13) the big menu in the Lossless + Guard engine */
 #include "sharp_pack.h"   /* (mod5) blur do pacote Lossless -> RCAS in-place */
+#include "sharp_xrs.h"    /* (mod5.8) nitidez no XRS puro (real + gerado) */

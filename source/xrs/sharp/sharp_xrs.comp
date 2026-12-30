@@ -1,0 +1,42 @@
+// LPZ 2.0.0-mod5.8 - nitidez no XRS (XRS Sync): RCAS in-place no quadro gerado.
+// Copia do sharp.comp com a mesma trava do portao do XRS Sync (vg_sync_mbl/lens): o meio e
+// pulado quando o portao diz nao (ui.w[408] == 0) ou o modo nao e XRS Sync (ui.w[407] != 4).
+// Layout de bindings igual ao dos passes do XRS (TTBBIT): binding 4 = quadro gerado (-4).
+// Copyright (C) 2026 LPZ
+// SPDX-License-Identifier: GPL-3.0-or-later
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform texture2D mvt;
+layout(binding = 1) uniform texture2D uit;
+layout(std430, binding = 2) readonly buffer EXTB { uint e[]; } ext;
+layout(std430, binding = 3) readonly buffer UIB { uint w[]; } ui;
+layout(binding = 4, rgba8) uniform image2D outi;
+layout(binding = 5) uniform texture2D dpt;
+layout(push_constant) uniform Params { float scale; float radius; } pc;
+
+vec3 at(ivec2 q, ivec2 sz) { return imageLoad(outi, clamp(q, ivec2(0), sz - 1)).rgb; }
+
+vec3 tap(ivec2 p, ivec2 dir, float r, ivec2 sz) {
+	float fl = floor(r); ivec2 q = p + dir * int(fl);
+	vec3 a = at(q, sz); float fr = r - fl;
+	return fr < 0.001 ? a : mix(a, at(q + dir, sz), fr);
+}
+
+void main() {
+	ivec2 sz = imageSize(outi).xy;
+	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+	if (p.x >= sz.x || p.y >= sz.y) return;
+	if (ui.w[408] == 0u || ui.w[407] != 4u) return;   // the XRS Sync gate
+	if (!(pc.scale > 0.0)) return;
+	float rr = pc.radius; rr = rr >= 1.0 ? rr : 1.0; rr = rr <= 8.0 ? rr : 8.0;
+	vec3 b = tap(p, ivec2(0, -1), rr, sz), d = tap(p, ivec2(-1, 0), rr, sz), e = at(p, sz), f = tap(p, ivec2(1, 0), rr, sz), h = tap(p, ivec2(0, 1), rr, sz);
+	vec3 mn = min(min(min(b, d), min(f, h)), e);
+	vec3 mx = max(max(max(b, d), max(f, h)), e);
+	vec3 hitMin = min(mn, e) / (4.0 * mx + 1e-6);
+	vec3 hitMax = (1.0 - max(mx, e)) / (4.0 * mn - 4.0 - 1e-6);
+	vec3 lobeRGB = max(-hitMin, hitMax);
+	float lobe = clamp(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), -(0.25 - 1.0 / 16.0), 0.0) * pc.scale;
+	vec3 o = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
+	vec4 c = imageLoad(outi, p);
+	imageStore(outi, p, vec4(clamp(o, 0.0, 1.0), c.a));
+}
