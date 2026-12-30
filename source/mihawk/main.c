@@ -759,6 +759,7 @@ static void big_present(pid_t pid, FILE *f, uint64_t now_ms) {
   if (g_big_ui == 2 && now_ms - g_bclose_ms > 200) { g_big_ui = 0; ui_push(pid); }
 }
 /* FPS counter: measures over the last second */
+#include "passo.h"   /* (RC25d) tune passo_jogo; PASSO_AT/PASSO_MED (60 FPS fix) */
 static uint64_t g_lc, g_lg, g_lt;
 static uint64_t g_min_on;   /* floor per frame: value and what is currently set in the game */
 static int g_veil, g_load_ph;   /* defined with the loading indicator, below */
@@ -780,8 +781,10 @@ static void ov_update(pid_t pid, struct mh_state *s) {
       if (c) { g_st_ftmin = mn; g_st_ftmax = mx; g_st_ftavg = sm / c; } }
     kernel_proc_copyin(pid, v, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, ov_on), sizeof v);
   }
-  /* floor only while frames are being generated (not while loading, paused or off) */
-  { uint64_t want = s->gen_frames - g_lg >= 5 ? g_min_ticks : 0;
+  /* Floor while frames are being generated; with frame gen off it keeps the game at 30 FPS, unless
+   * a 60 FPS patch set the measured timer (PASSO_MED: Leonida EE "60 FPS" fixes the 1/30 step). */
+  { uint32_t pv = 0; kernel_proc_copyout(pid, PASSO_AT, &pv, 4);
+    uint64_t want = (s->fg_on ? s->gen_frames - g_lg >= 5 : pv != PASSO_MED) ? g_min_ticks : 0;
     if ((want != g_min_on || (!want && s->min_ticks)) && !kernel_proc_copyin(pid, &want, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, min_ticks), 8)) g_min_on = want; }
   g_lc = s->calls; g_lg = s->gen_frames; g_lt = now;
 }
@@ -914,7 +917,6 @@ static void trip_sample(struct mh_state *s) {
   }
   g_tr_last = s->ring_i - 1;
 }
-#include "passo.h"   /* (RC25d) tune passo_jogo */
 static void resumo30(pid_t pid, FILE *f, int t, struct mh_state *s) {   /* (RC24) one line with everything that a comparison of builds or keys needs */
   if (!g_it_n[1]) return;
   fprintf(f, "t=%d RESUMO 30 s: atrasados %.1f%% | travadas %lu | periodo %.2f ms (max %.1f) | meio %.2f ms | lista real %.2f ms | fila GPU: espera nossa %.2f, lista %.2f, jogo+meio %.2f ms (%d quadros) | gancho %.0f chamadas/quadro %.0f us | anti-lag %.2f ms | piso %.0f us (rapido em %.0f%%) | adianta %.1f ms | chaves gancho=%d antilag=%g piso=%g adianta=%g adianta_auto=%g enxuto=%g(%d) fila_max=%d passo_jogo=%g(%s) | %s\n",
@@ -3910,7 +3912,7 @@ int main(void) {
           /* the game keeps trying to exceed 30 FPS: a 60 FPS patch is active. Notify once. */
           { static uint32_t base_fast; static int t_base = -1, told;
             if (t_base < 0 || t - t_base >= 60) { base_fast = last_fast; t_base = t; }
-            if (!told && s.fast_n / 2 - base_fast / 2 >= 5000) { told = 1;
+            if (s.fg_on && !told && s.fast_n / 2 - base_fast / 2 >= 5000) { told = 1;
               fprintf(f, "  o jogo quer passar de 30 FPS (patch de 60 FPS ligado?)%s\n", vi_on("60 FPS") ? ": VI-Patch com 60 FPS ligado" : "");
               notify(vi_on("60 FPS") ? "LPZ: turn off VI-Patch's 60 FPS option - LPZ already makes it 60 FPS"
                                      : "LPZ: a 60 FPS game patch is on. Turn it off - LPZ already makes it 60 FPS"); } }
