@@ -16,7 +16,7 @@ Built and tested against one title so far: **PPSA38500**. Three frame generators
 
 On top of MihawkGen and Lossless, **Guard** uses the game's own motion vectors and depth to fix what the generator gets wrong: the character's head and hair, subtitles copied by the generator, the dark band at the screen edge, and text that smears when it moves.
 
-## Fork changes (branch `local`, mod5.4–mod5.6)
+## Fork changes (branch `local`, mod5.4–mod5.7)
 
 Changes in this fork on top of [Lilpez/LPZ-Framegen](https://github.com/Lilpez/LPZ-Framegen) `v2.0` (see `FORK_NOTES.md` for hashes and build notes):
 
@@ -24,6 +24,7 @@ Changes in this fork on top of [Lilpez/LPZ-Framegen](https://github.com/Lilpez/L
 - **Draw distance down to 20% (`mod5.4`, `source/shared/gfx_extra.h`, `source/mihawk/menu_big.h`).** Extends `lod_scale` options to `100`, `90`, `80`, `70`, `50`, `30`, `25`, and `20%` (encoded in the extra bits of share codes).
 - **`tela_hdr` guard (`mod5.4`, `source/mihawk/main.c`).** Writes `/data/lpz/tela_hdr` only when `s.stage == 3` (buffers created). Failed or aborted starts keep the previous file instead of overwriting it with SDR and triggering a bad 1440p boot path on the next launch.
 - **Frame gen Off with an external 60 FPS patch and RCAS (`mod5.5`, `source/mihawk/blob.c`, `source/mihawk/lsfg_build.h`).** Sets `dup = s->fg_on` in `mh_flip` so disabling frame generation stops issuing duplicate flips (tested with Leonida Enhanced Edition `60 FPS=1`). Also includes the real-frame RCAS pass (`-2`) in the game-only list (`solo`) when frame generation is off. Rebuilt `blob_bin.h` / `blob_off.h` (6395 of 6400 bytes) with the five active defines; do not rebuild it with `source/mihawk/build.sh`.
+- **Frame gen Off keeps 30 FPS unless a 60 FPS patch fixed the game (`mod5.7`, `source/mihawk/main.c`).** The 32.5 ms floor now also runs with frame generation off; it turns off only when the game's timer at `0xABAB4A0` holds the measured step `0x39AEC33E` (Leonida EE `60 FPS=1`), so the game keeps 30 FPS otherwise and accepts the 60 FPS patch when applied. The "60 FPS game patch is on" notice is limited to frame generation on.
 - **`corte_topo` tune limits and persistence (`mod5.6`, `source/mihawk/main.c`).** Exposes `ct_pct` (skip % in 10 s before reverting to 2.5 ms; default `2`, `100` never reverts), `ct_teto` (margin cap in ms; default `7`, range `2.5..30`), and `ct_volta` (revert duration in seconds; default `30`) as live `tune.txt` keys. Preserves `corte_topo`, `ct_pct`, `ct_teto`, and `ct_volta` when `tune.txt` is reset on game launch. Logs `tardios` and `pulos` every 10 seconds for XRS Sync tearing debugging. On-console testing with `corte_topo 1` and `ct_pct 100` reduced tearing without eliminating it; tuning is still in progress.
 
 ## What's new in v2.0

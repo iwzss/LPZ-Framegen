@@ -1,4 +1,4 @@
-# Fork local — notas (mod5.4 → mod5.6)
+# Fork local — notas (mod5.4 → mod5.7)
 
 Fork local de `Lilpez/LPZ-Framegen` (tag `v2.0`), branch `local`. Notas completas
 por versão (com testes, hashes e passo a passo do console) ficam fora do repo em
@@ -57,6 +57,25 @@ linha do tune não sobrevivia ao reset do `tune.txt` em cada abertura do jogo.
   `ct_teto`, `ct_volta`) ainda em teste. Para voltar ao comportamento do
   mod5.5: `corte_topo 0` (ou `ct_pct 2`) — tudo ao vivo, sem reiniciar.
 
+## mod5.7 — frame gen Off mantém 30 FPS, salvo 60 FPS do Leonida EE
+
+Commit `e01208e`.
+
+- `source/mihawk/main.c` (`ov_update`): o piso de 32,5 ms (`min_ticks`) agora
+  também fica armado com frame gen Off; a condição virou
+  `s->fg_on ? gen_frames avançando : PASSO_AT != PASSO_MED`. Lê o timer do
+  jogo em `0x400000+0xabab4a0` (`PASSO_AT`, `passo.h`): se estiver em
+  `0x39aec33e` (`PASSO_MED`, 1/3000 s que o `60 FPS=1` do Leonida EE escreve
+  junto com a remoção do cap), o piso fica em 0 e o LPZ aceita o 60 FPS; senão
+  o piso segura o jogo em 30 FPS. Com frame gen On nada muda (o piso continua
+  segurando o jogo em 30 e a geração dá os 60).
+- O aviso "60 FPS game patch is on" ficou restrito a `s.fg_on` (com frame gen
+  Off o LPZ segura 30 de propósito e não deve mandar desligar o patch).
+- Blob intocado (6395 B; `BLOB_PAD_OFF 0xaf0`, `BLOB_RATE_OFF 0x18a0`). Motivo:
+  a condição dentro do `blob.c` custaria +48 B (6395 → 6443, limite 6400).
+- Testado no console: LEE `60 FPS=0` + frame gen Off → 30 FPS; LEE `60 FPS=1`
+  + frame gen Off → 60 FPS com o timer 1/3000 do LEE.
+
 ## Build / instalação (PS5 192.168.100.111, fw 13.60)
 
 `build_host.sh` em `~/sysadmin/ps5-backups/lpz-mod5.N/build/` (SDK em
@@ -68,3 +87,4 @@ linha do tune não sobrevivia ao reset do `tune.txt` em cada abertura do jogo.
 | mod5.4 | `7bb6b7bb4d5e43d257831d1c857cf3db9f198db2a2ba0f27ac48b731ed82e3ee` | `d84aeef` |
 | mod5.5 | `ca9dba46f6c637bd6d4bc668411d4431e9a6035913458b5b0e4b3395012d5557` | `214d19f` |
 | mod5.6 | `0eb298841b14ae904a5d8d1eb0dfa73b0d095a8c1e2814778909664794e0bd29` | `62294d9` |
+| mod5.7 | `ce23c5d2aca2c4d96820e51338b6726875e479ae72a040baac26c3ca289a152b` | `e01208e` |
