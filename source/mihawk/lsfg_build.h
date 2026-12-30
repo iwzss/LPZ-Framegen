@@ -108,6 +108,7 @@ static const struct lp_pipe *LP_PIPES[] = {&LP50, &LP65, &LP75, &LQ50, &LPCAP, &
 #define LP_NPIPES 10   /* 9 = MihawkGen + Guard, 10 = XRS */
 #define LP_NVAR 3
 static const struct lp_pipe *g_lp = &MG;
+static int lp_xns(void) { return g_lp == &EXB; }   /* (mod6.2) XRS puro sem XRS Sync: gerador na lista normal, sem portao */
 /* Output = the game's display buffers (the swapchain): 3840x2160, or smaller with boot3's 1440p/1080p output.
  * Read once from the game's own variables (lp_set_output); kinds 5 and 9 then point at the pipes of that
  * size. MihawkGen + Guard and (RC2) XRS have smaller pipes; other modes are 4K only (lp_out_ok refuses). */
@@ -307,6 +308,7 @@ static int g_ml;
 static const struct lp_pass *ml_real(const struct lp_pass *p, struct lp_pass *q);
 static int ml_cam_at(const struct lp_pass *p); static uint8_t ml_camb(void);
 static int fn_skip_pass(const struct lp_pass *p);   /* (TEST92-BLUR2) final.h: mbl2r only with block XC3 in memory */
+static int lp_xrs10_in(const struct lp_pass *p);   /* (mod6.0 TESTE) XRS sem sync: passes mode 10 na lista normal */
 static uint32_t lp_build_stream(uint32_t *w, int k, int h, int solo, uint32_t *ov, uint32_t *ovn, uint32_t *cap) {
   uint64_t mk = g_va + g_lp->off_mark;
   uint32_t *at = w, v[4], val = 0x1000;
@@ -343,9 +345,13 @@ static uint32_t lp_build_stream(uint32_t *w, int k, int h, int solo, uint32_t *o
   for (uint32_t i = 0; i < g_lp->npasses; i++) {
     const struct lp_pass *p = &g_lp->passes[i];
     /* (mod5.5) sharpening with frame gen off: the RCAS pass of the real frame (-2) also runs in the "game only" list */
-    if (solo ? !(p->mode == 4 || (p->mode == 2 && p->push[0] == SHARP_MARK && p->ref[4] == -2)) : p->mode == 4) continue;
+    int xns = lp_xns();
+    if (solo) { if (!(p->mode == 4 || (p->mode == 2 && p->push[0] == SHARP_MARK && p->ref[4] == -2))) continue; }
+    else {
+      if (p->mode == 4 && !xns) continue;   /* (mod6.0 TESTE) XRS sem sync: o real (nitidez + UI) tambem roda na lista normal */
+      if (p->mode == 10 && (!xns || !lp_xrs10_in(p))) continue;   /* XRS Sync: so na sua lista; no XRS sem sync vai na lista normal */
+    }
     if (g_lp == &EXB && p->mode == 4 && (int)p->k == g_sx_kr && !g_sx_up) continue;   /* (mod5.8) nitidez do real no XRS */
-    if (p->mode == 10) continue;   /* XRS Sync: only in its own list */
     if (fn_skip_pass(p)) continue;   /* (TEST92-BLUR2) */
     if (!solo && lp_ov_skip(p)) continue;
     if (p->mode == 8 && g_vg_stage >= 2) continue;
@@ -562,6 +568,16 @@ static int lp_mid_in(const struct lp_pass *p) {   /* the pass goes into the mid 
   if (g_mid_skip && g_lp == &EXL && p->k < EX_KW_N && EX_SK[p->k]) return 0;              /* the same in the combo pipe (its first EX_KW_N kernels are EX's) */
   if (g_lp == &EXB && (g_lite_on ? !lt_keep(p->k) : p->k >= LT_K0)) return 0;   /* (TEST81-LITE) lite 1: Lite passes instead of the chain; lite 0: TEST81's list */
 #endif
+  return 1;
+}
+static int lp_xrs10_in(const struct lp_pass *p) {   /* (mod6.0 TESTE) XRS sem sync: o que do meio vai na lista normal (sem o portao) */
+  if (p->mode != 10) return 0;
+  if (g_lp == &EXB && (int)p->k == g_sx_km) return g_sx_up;
+  if (g_lp == &EXB && p->k == 23 && p->nbind == 1) return 0;    /* vg_sync_gate: sem tempo de sync nao ha portao */
+  if (lp_is_ov(p) || lp_is_menu(p)) return 0;                    /* UI do gerado: os mode2 (-3) e mode4 (-2) ja desenham */
+  if ((g_enx & ENX_MBL) && fn_is_mbl(p)) return 0;
+  if (g_lp == &EXB && p->k < EX_KW_N && EX_SK[p->k]) return 0;   /* fluxo sempre fora (mid_skip_tune = 1; a lista normal é montada antes do valor de g_mid_skip) */
+  if (g_lp == &EXB && (g_lite_on ? !lt_keep(p->k) : p->k >= LT_K0)) return 0;
   return 1;
 }
 static uint32_t lp_build_mid(uint32_t *w, int k) {

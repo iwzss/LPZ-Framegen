@@ -975,9 +975,8 @@ static struct disp_id g_disp0; static int g_disp0_ok;   /* the game's display, r
 /* ex_order: 0 = not low latency; 1 = real first with 1 buffer of ours; 2 = with the 4th buffer the predicted
  * frame alternates (game buffer 0 -> 3rd, buffer 1 -> 4th) and the list does not wait for the display. */
 static int32_t ex_mode(uint32_t kind) {
-  if (kind != 10 || dev_on("/data/lpz/ex_sem_ordem")) return 0;
-  return g_gen2 && !dev_on("/data/lpz/ex_um_buffer") ? 2 : 1;
-}
+  if (kind != 10 || dev_on("/data/lpz/ex_sem_ordem")) return 0;   /* (mod6.2) XRS puro e sempre sem sync: sem ex_order, g_ex4 = 0 */
+  return g_gen2 && !dev_on("/data/lpz/ex_um_buffer") ? 2 : 1; }
 static void pipe_publish(pid_t pid, struct mh_state *s) {
   if (fg_stopped(pid)) return;   /* do not re-enable (stage 5) a routine that has stopped: it would release the memory again */
 #define PUB(field) kernel_proc_copyin(pid, &s->field, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, field), sizeof s->field)
@@ -1299,6 +1298,7 @@ static int lsfg_upload(pid_t pid, FILE *f, struct mh_state *s) {
     lp_mid_setup(pid, f, s); }
   else { g_lite_on = 0; g_leve2 = 0; }
   g_lp_uploads++;
+  if (ok && lp_xns()) { uint32_t v[2] = {4, 1}; kernel_proc_copyin(pid, v, g_va + g_lp->off_ui + 407 * 4, 8); fprintf(f, "XRS sem sync (teste): lista normal com os passes do XRS, portao fora (w407=4 w408=1)\n"); }
   if (ok) pipe_publish(pid, s);
   if (ok) lp_sharp_apply(pid);   /* (mod5) garante o push do RCAS/RCAS do MG com a escala atual depois do upload */
   return ok;
@@ -2023,7 +2023,7 @@ static void lp_mid_setup(pid_t pid, FILE *f, struct mh_state *s) {
   if (!ok) return;
   g_mid_words[0] = wd[0]; g_mid_words[1] = wd[1]; s->off_dbl = MH_OFF_DBL;
   for (int k = 0; k < 2; k++) { s->dbl_ov[k][0] = g_mid_ov[k]; s->dbl_ov[k][1] = s->dbl_ov[k][2] = s->dbl_ov[k][3] = 0; }   /* correct FPS in the default counter of the mid list */
-  if (g_sync_md > 0) { s->dbl_words[0] = wd[0]; s->dbl_words[1] = wd[1]; }
+  if (g_sync_md > 0 && !lp_xns()) { s->dbl_words[0] = wd[0]; s->dbl_words[1] = wd[1]; }   /* (mod6.0 TESTE) XRS sem sync: sem lista do meio no blob */
 }
 /* GPU clock at the start of the generated frame's list (word 400 of the menu buffer), read 100x/s: finds the flip grid. */
 static uint32_t g_sync_ts[256]; static int g_sync_n; static uint32_t g_sync_last;
@@ -2149,7 +2149,7 @@ static float corte_topo(pid_t pid, FILE *f, int t, float mx, float def) {
   float m = mx + 0.3f; return m < def ? def : m > teto ? teto : m; }
 static void sync_tick(pid_t pid, FILE *f, struct mh_state *s, int t) {
   if (!g_sync_pipe || !g_lp || s->stage != 5) return;
-  uint32_t want0 = g_sync_md > 0 ? g_mid_words[0] : 0, want1 = g_sync_md > 0 ? g_mid_words[1] : 0;
+  uint32_t want0 = (g_sync_md > 0 && !lp_xns()) ? g_mid_words[0] : 0, want1 = (g_sync_md > 0 && !lp_xns()) ? g_mid_words[1] : 0;
   { int live = want0 != 0 && g_set.fg; if (live != g_sync_live) { g_sync_live = live; ui_push(pid); fprintf(f, "t=%d desenho por cima: %s\n", t, live ? "antes do meio (Sync)" : "no real"); } }
   if (s->dbl_words[0] != want0 || s->dbl_words[1] != want1) {
     s->dbl_words[0] = want0; s->dbl_words[1] = want1; s->off_dbl = MH_OFF_DBL;
@@ -2211,9 +2211,10 @@ static void sync_tick(pid_t pid, FILE *f, struct mh_state *s, int t) {
         } } }
     else { cn = 0; ci = 0; }
     if (fabsf(bud_ms - bprev) > 0.05f) { fprintf(f, "t=%d xrs sync: margem do portao %.2f ms (%s)\n", t, bud_ms, cn >= 4 && tune_num("syncbud_auto", 1.0f) >= 0.5f ? "syncbud_auto: depois do portao + 0,7" : "fixa"); bprev = bud_ms; } }
-  uint32_t w[3] = {A, T, (uint32_t)(bud_ms * 99824.0f)}, md = g_vs ? 0 : (uint32_t)g_sync_md;   /* (RC23) volta_fast */
+  uint32_t w[3] = {A, T, (uint32_t)(bud_ms * 99824.0f)}, md = g_vs ? 0 : (lp_xns() ? 4u : (uint32_t)g_sync_md);   /* (RC23) volta_fast */
   if (A) kernel_proc_copyin(pid, w, g_va + g_lp->off_ui + 404 * 4, 12);
   kernel_proc_copyin(pid, &md, g_va + g_lp->off_ui + 407 * 4, 4);
+  if (lp_xns()) { uint32_t one = 1; kernel_proc_copyin(pid, &one, g_va + g_lp->off_ui + 408 * 4, 4); }   /* (mod6.0 TESTE) XRS sem sync: sem portao, w408 fica 1 */
   { /* (RC19 corte_cam) scene cut from the game camera, decided in the gate (vg_sync_gate: words 422..449): 424 mode (live tune
      * corte_cam, default 1 = the jump seen at the previous gate, since the camera copied at the flip of N+1 is already N+2's;
      * 2 = the jump seen at the same gate; 0 = off, RC18), 425 cos of the angle limit (45 deg: the stick turns at most ~8 deg per
@@ -3271,7 +3272,7 @@ static void veil_tick(pid_t pid, FILE *f, int t, int kind, int stage) {
     if (!fgoff || !g_set.fg) return;
     fgoff = 0; if (!wait) return;
     g_veil = 1; t_ok = -1; m_free = 0; g_veil_sw = now; g_load_ph = 0; g_load_on = 0; g_load_sw = 1; snprintf(g_load_swt, sizeof g_load_swt, "SWITCHING TO %s", ld_engine());
-    uint32_t o = 1; kernel_proc_copyin(pid, &o, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, veil), 4);
+    uint32_t o = lp_xns() ? 0 : 1; kernel_proc_copyin(pid, &o, MH_STATE_ADDR + __builtin_offsetof(struct mh_state, veil), 4);   /* (mod6.2) XRS sem sync: sem veil no blob */
     fprintf(f, "t=%d frame gen ligada sem a copia dos vetores escolhida: veu ate escolher\n", t); return; }
   if (!g_vg_hold && !m_free) m_free = now;
   int ok = !g_vg_hold && (!wait || !g_set.fg), tmo = m_free && now - m_free >= VEIL_MAX_MS;
@@ -3484,7 +3485,7 @@ static int pipe_switch(pid_t pid, FILE *f, struct mh_state *s, uint32_t kind) {
   for (i = 0; i < 60; i++) { usleep(100000); kernel_proc_copyout(pid, MH_STATE_ADDR, s, sizeof *s); if (s->stage == 9 || s->stage < 0) break; }
   if (s->stage != 9) { fprintf(f, "  desmontagem: stage=%d\n", s->stage); return 0; }
   /* every switch: veil (real frame only, no counter) and the "SWITCHING TO ..." indicator; XRS waits for the vector copy */
-  g_veil = 1; g_veil_rs = 1; g_veil_sw = mono_ms(); SETF(veil, 1); g_load_ph = 0; g_load_on = 0; g_load_sw = 1; g_busy = 0; g_busy_ui = 0;
+  g_veil = 1; g_veil_rs = 1; g_veil_sw = mono_ms(); SETF(veil, kind == 10 ? 0 : 1); g_load_ph = 0; g_load_on = 0; g_load_sw = 1; g_busy = 0; g_busy_ui = 0;
   snprintf(g_load_swt, sizeof g_load_swt, "SWITCHING TO %s", ld_engine());
   fprintf(f, "  veu ligado e bolinha de novo (%s)\n", g_load_swt);
   lsv_set(f, kind);   /* (RC21e) */
@@ -3661,7 +3662,7 @@ int main(void) {
   s.fn_flipstatus = sym(pid, "libSceVideoOut.sprx", "sceVideoOutGetFlipStatus");
   s.fn_vblank = sym(pid, "libSceVideoOut.sprx", "sceVideoOutGetVblankStatus");   /* real display refresh rate */
   s.fn_usleep = sym(pid, "libkernel.sprx", "sceKernelUsleep");
-  s.fila_max = g_set.fila; s.fg_on = g_set.fg; s.veil = 1;
+  s.fila_max = g_set.fila; s.fg_on = g_set.fg; s.veil = s.pipe_kind == 10 ? 0 : 1;   /* (mod6.2) XRS sem sync: gera tambem na carga (o blob nao pula por veil) */
   s.mask_c1 = COMBOS[g_set.c_menu].mask; s.mask_c2 = COMBOS[g_set.c_fg].mask;
   disp_settle(pid, f);
   for (int i = 0; i < 2; i++) g_game[i] = kernel_proc_getlong(pid, BASE + 0xE3BEE20 + i * 32);
